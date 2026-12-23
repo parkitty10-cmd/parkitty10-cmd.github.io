@@ -6,8 +6,9 @@ import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { build, isMeal, selectFood, selectNew, matchesRegion, cachedJsonReader, escapeHtml, jsonLd,
-  renderRegion, renderJoy, siteConfig, STYLE, REGIONS, BAP_DIR, NEW_DIR, loadData, refreshBap, checkNewDate, koreaToday, remoteJson, mapLimit } from './build.mjs';
+  renderRegion, renderJoy, renderFrame, siteConfig, STYLE, REGIONS, BAP_DIR, NEW_DIR, loadData, refreshBap, checkNewDate, koreaToday, remoteJson, mapLimit } from './build.mjs';
 
 function fixture() {
   const date = '2026-12-23';
@@ -46,6 +47,54 @@ const joyCards = [
   ['밤', '불 끄고 노래 한 곡만 듣기', '다른 것은 하지 않고 끝까지 들어요.'],
   ['밤', '오늘을 세 낱말로 적기', '설명 없이 낱말만 남겨요.'],
 ];
+
+function verifyFrame(html) {
+  assert.ok(html.includes('<body class="frame">'));
+  assert.ok(html.includes('<h1>액자 크기 고르는 법: A4·A3·50×70, 우리 집 벽에 맞춰 보기</h1>'));
+  assert.ok(html.includes('<caption>크기별 가로·세로와 넓이</caption>'));
+  const table = html.match(/<table class="frame-sizes">([\s\S]*?)<\/table>/)[1];
+  const rows = [...table.matchAll(/<tr><th scope="row">([^<]+)<\/th><td>([\d.]+)<\/td><td>([\d.]+)<\/td><td>([\d.]+)<br><span>(약 )?([\d.]+)배<\/span><\/td><\/tr>/g)];
+  const expected = [['A4', 21, 29.7, 623.7, 1], ['A3', 29.7, 42, 1247.4, 2], ['40×50', 40, 50, 2000, 3.21], ['50×70', 50, 70, 3500, 5.61], ['60×90', 60, 90, 5400, 8.66]];
+  assert.equal(rows.length, 5);
+  assert.equal((table.match(/<th scope="col">/g) ?? []).length, 4);
+  for (const [i, row] of rows.entries()) {
+    const [, name, width, height, area, approximate, ratio] = row;
+    assert.deepEqual([name, +width, +height, +area, +ratio], expected[i]);
+    assert.equal(+area, Math.round(+width * +height * 10) / 10);
+    assert.equal(+ratio, Number((+width * +height / (21 * 29.7)).toFixed(2)));
+    assert.equal(Boolean(approximate), i >= 2);
+  }
+  const buttons = [...html.matchAll(/<a class="toss" href="([^"]*)">([^<]*)<\/a>/g)];
+  assert.deepEqual(buttons.map(m => m.slice(1)), Array(2).fill(['https://minion.toss.im/TKZvRw4k', '토스에서 내 벽에 액자 걸어보기']));
+  assert.ok(html.indexOf(buttons[0][0]) < html.indexOf('<table'));
+  assert.ok(html.lastIndexOf(buttons[1][0]) > html.indexOf('</table>'));
+  for (const text of ['토스 미니앱 ‘내 벽에 액자 걸어보기’', '액자 겉 크기와 안에 들어가는 그림 크기는 달라요.', '네 모서리에 점 네 개', '실제 크기에 가깝게', '구멍을 뚫기 전에는 줄자로', '테두리는 3색', '액자는 3개까지', '내 사진을 액자에', '1안과 2안', '사진으로 저장', '휴대폰 밖으로 보내지 않아요.', '소수 셋째 자리에서 반올림']) assert.ok(html.includes(text), text);
+  assert.equal((html.match(/<li>/g) ?? []).length, 5);
+  assert.ok(html.includes('<a href="index.html">첫 페이지</a>'));
+  assert.ok(!/공식|제휴|파트너|<img|<iframe|<script>/.test(html));
+  const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(ld['@type'], 'ItemList');
+  assert.equal(ld.numberOfItems, 5);
+  assert.deepEqual(ld.itemListElement, expected.map(([name, width, height, area, ratio], i) => ({
+    '@type': 'ListItem', position: i + 1, item: { '@type': 'Thing', name,
+      description: `가로 ${width}cm, 세로 ${height}cm, 넓이 ${area}cm², A4 대비 ${i >= 2 ? '약 ' : ''}${ratio}배` },
+  })));
+}
+
+test('액자 크기 계산·표·앱 설명·버튼·구조화 데이터와 하위 경로', () => {
+  const html = renderFrame(siteConfig('https://town.example/guide/'));
+  verifyFrame(html);
+  assert.ok(html.includes('href="https://town.example/guide/frame.html"'));
+  assert.ok(html.includes('property="og:url" content="https://town.example/guide/frame.html"'));
+  assert.ok(/\.frame\{--accent:#[a-f0-9]{6}\}/.test(STYLE));
+  assert.ok(STYLE.includes('.frame-sizes{width:100%;'));
+});
+
+test('기존 joy HTML과 지역 페이지 생성 함수는 변경 없음', () => {
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  assert.equal(hash(renderJoy(siteConfig())), '6e0185ed6e4b8fbc11870bfc24e428aa7130240747716023ac4180537503e0d0');
+  assert.equal(hash(renderRegion.toString()), 'bcd4ef59510253b732bfeaa470de5bcf74e8da51629f6b076bb72cc55945c5a4');
+});
 
 function verifyJoy(html) {
   const title = '오늘 뭐 하지? 집에서 바로 할 수 있는 작은 일 10가지';
@@ -90,7 +139,7 @@ test('고정 자료 전체 제작: 0·1·10·12곳, 맛보기·총수·버튼·�
   assert.equal(f.calls.length, 21);
   assert.ok(!f.calls.includes('unused.json'));
   const htmlFiles = (await readdir(temp, { recursive: true })).filter(file => file.endsWith('.html'));
-  assert.equal(htmlFiles.length, 42);
+  assert.equal(htmlFiles.length, 43);
 
   const titles = new Set(), descriptions = new Set();
   for (const file of htmlFiles) {
@@ -115,8 +164,11 @@ test('고정 자료 전체 제작: 0·1·10·12곳, 맛보기·총수·버튼·�
     }
   }
   verifyJoy(await readFile(path.join(temp, 'joy.html'), 'utf8'));
+  verifyFrame(await readFile(path.join(temp, 'frame.html'), 'utf8'));
   const home = await readFile(path.join(temp, 'index.html'), 'utf8');
   assert.ok(home.includes('<h2 id="joy-heading">집에서 할 일이 필요할 때</h2><a href="joy.html">오늘 뭐 하지? 집에서 바로 할 수 있는 작은 일 10가지</a>'));
+  assert.ok(home.includes('<h2 id="frame-heading">우리 집 벽에 맞는 액자 크기를 고를 때</h2><a href="frame.html">액자 크기 고르는 법: A4·A3·50×70, 우리 집 벽에 맞춰 보기</a>'));
+  assert.ok(home.indexOf('id="frame-heading"') < home.indexOf('<footer>'));
   assert.ok(home.indexOf('id="joy-heading"') > home.indexOf('</ul>'));
   assert.ok(home.indexOf('id="joy-heading"') < home.indexOf('<footer>'));
   for (const name of ['naver-site-verification', 'google-site-verification']) {
@@ -143,9 +195,9 @@ test('고정 자료 전체 제작: 0·1·10·12곳, 맛보기·총수·버튼·�
   }
   const sitemap = await readFile(path.join(temp, 'sitemap.xml'), 'utf8');
   const entries = [...sitemap.matchAll(/<url><loc>(.*?)<\/loc><lastmod>(.*?)<\/lastmod><\/url>/g)];
-  assert.equal(entries.length, 42);
+  assert.equal(entries.length, 43);
   for (const file of htmlFiles) assert.ok(entries.some(([, url]) => url === new URL(file.split(path.sep).join('/'), 'https://town.example/').href));
-  for (const [, url, date] of entries) assert.equal(date, url.endsWith('/joy.html') ? '2026-12-23' : url.includes('/bap/') ? data.bapDate : data.newDate);
+  for (const [, url, date] of entries) assert.equal(date, (url.endsWith('/joy.html') || url.endsWith('/frame.html')) ? '2026-12-23' : url.includes('/bap/') ? data.bapDate : data.newDate);
   assert.ok(!/filters|filter-status|data-filter|button|\[hidden\]/.test(STYLE));
   await build({ ...f.options, outDir: temp, siteUrl: '', naverVerify: '', googleVerify: '' });
   const unconfigured = await readFile(path.join(temp, 'index.html'), 'utf8');
@@ -428,8 +480,8 @@ test('PC 원본 대조: HTML·링크·메타·JSON-LD·집계', { skip: !existsS
   const expected = await recount();
   const files = await readdir(temp, { recursive: true });
   const htmlFiles = files.filter(f => f.endsWith('.html'));
-  assert.equal(htmlFiles.length, 42);
-  assert.equal(files.filter(f => !['bap', 'new'].includes(f)).length, 45);
+  assert.equal(htmlFiles.length, 43);
+  assert.equal(files.filter(f => !['bap', 'new'].includes(f)).length, 46);
   const titles = new Set();
   const descriptions = new Set();
   for (const file of htmlFiles) {
@@ -460,6 +512,7 @@ test('PC 원본 대조: HTML·링크·메타·JSON-LD·집계', { skip: !existsS
     assert.equal(ld['@type'], 'ItemList');
     if (file === 'index.html') { assert.equal(ld.numberOfItems, 40); continue; }
     if (file === 'joy.html') { verifyJoy(html); continue; }
+    if (file === 'frame.html') { verifyFrame(html); continue; }
     assert.equal((html.match(/class="toss"/g) ?? []).length, 2);
     const slug = path.basename(file, '.html');
     const r = expected.find(r => r.slug === slug);
@@ -497,7 +550,7 @@ test('PC 원본 대조: HTML·링크·메타·JSON-LD·집계', { skip: !existsS
     assert.ok(!/filter-status|data-group|data-filter|<button|<script>/.test(html));
   }
   let sitemap = await readFile(path.join(temp, 'sitemap.xml'), 'utf8');
-  assert.equal((sitemap.match(/<loc>/g) ?? []).length, 42);
+  assert.equal((sitemap.match(/<loc>/g) ?? []).length, 43);
   for (const file of htmlFiles) assert.ok(sitemap.includes(new URL(file.split(path.sep).join('/'), 'https://example.invalid/').href));
   assert.ok((await readFile(path.join(temp, 'robots.txt'), 'utf8')).includes('Sitemap: https://example.invalid/sitemap.xml'));
   await build({ outDir: temp, siteUrl: 'https://town.example/guide/', newDataUrl: '' });
@@ -518,6 +571,6 @@ test('포인트 색과 흰 글자의 명암비 4.5:1 이상', () => {
     return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
   }
   assert.ok(/\.joy\{--accent:#[a-f0-9]{6}\}/.test(STYLE));
-  assert.equal(new Set([...STYLE.matchAll(/--accent:#([a-f0-9]{6})/g)].map(m => m[1])).size, 3);
+  assert.equal(new Set([...STYLE.matchAll(/--accent:#([a-f0-9]{6})/g)].map(m => m[1])).size, 4);
   for (const [, color] of STYLE.matchAll(/--accent:#([a-f0-9]{6})/g)) assert.ok(1.05 / (luminance(color) + .05) >= 4.5);
 });
