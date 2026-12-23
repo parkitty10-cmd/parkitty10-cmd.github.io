@@ -1,0 +1,49 @@
+name: 동네소식 제작과 게시
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '10 21 * * *' # 한국시간 매일 06:10
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: 시험
+        run: node --test
+      - name: 사이트 제작
+        run: node build.mjs
+        env:
+          SITE_URL: https://parkitty10-cmd.github.io/
+          NEW_DATA_URL: https://parkitty10-cmd.github.io/dongne-saegage-data/data/
+          NAVER_VERIFY: ${{ vars.NAVER_VERIFY }}
+          GOOGLE_VERIFY: ${{ vars.GOOGLE_VERIFY }}
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - name: 게시
+        id: deployment
+        uses: actions/deploy-pages@v5
