@@ -8,12 +8,12 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { build, isMeal, selectFood, selectNew, matchesRegion, cachedJsonReader, escapeHtml, jsonLd,
-  renderRegion, renderJoy, renderFrame, siteConfig, STYLE, REGIONS, BAP_DIR, NEW_DIR, loadData, refreshBap, checkNewDate, koreaToday, remoteJson, mapLimit } from './build.mjs';
+  renderRegion, renderJoy, renderFrame, siteConfig, STYLE, REGIONS, BAP_REGIONS, BAP_DIR, NEW_DIR, loadData, refreshBap, checkNewDate, koreaToday, remoteJson, mapLimit } from './build.mjs';
 
 function fixture() {
   const date = '2026-12-23';
   const sizes = [0, 1, 10, 12];
-  const bap = { date: '2026-09-30', regions: REGIONS.map((r, i) => ({ slug: r.slug,
+  const bap = { date: '2026-09-30', regions: [...REGIONS, ...BAP_REGIONS].map((r, i) => ({ slug: r.slug,
     shops: Array.from({ length: sizes[i % sizes.length] }, (_, j) => ({
       category: 'food', name: `식당 ${j}`, address: '동네 주소', menus: [{ name: '국밥', price: 7000 - j * 100 }],
     })) })) };
@@ -93,7 +93,7 @@ test('액자 크기 계산·표·앱 설명·버튼·구조화 데이터와 하�
 test('기존 joy HTML과 지역 페이지 생성 함수는 변경 없음', () => {
   const hash = value => createHash('sha256').update(value).digest('hex');
   assert.equal(hash(renderJoy(siteConfig())), '6e0185ed6e4b8fbc11870bfc24e428aa7130240747716023ac4180537503e0d0');
-  assert.equal(hash(renderRegion.toString()), 'bcd4ef59510253b732bfeaa470de5bcf74e8da51629f6b076bb72cc55945c5a4');
+  assert.equal(hash(renderRegion.toString()), '52560db0252bcf2d38cf5e35bcefa08dc4a0d465e839972894bce3e0bb0ef205');
 });
 
 function verifyJoy(html) {
@@ -139,7 +139,7 @@ test('고정 자료 전체 제작: 0·1·10·12곳, 맛보기·총수·버튼·�
   assert.equal(f.calls.length, 21);
   assert.ok(!f.calls.includes('unused.json'));
   const htmlFiles = (await readdir(temp, { recursive: true })).filter(file => file.endsWith('.html'));
-  assert.equal(htmlFiles.length, 43);
+  assert.equal(htmlFiles.length, 70);
 
   const titles = new Set(), descriptions = new Set();
   for (const file of htmlFiles) {
@@ -190,12 +190,12 @@ test('고정 자료 전체 제작: 0·1·10·12곳, 맛보기·총수·버튼·�
     assert.equal(buttons[1][2], all.length > 10 ? moreLabel : oldLabel);
     assert.equal(buttons[0][1], buttons[1][1]);
     assert.ok(html.includes(all.length > 10 ? (kind === 'bap' ? '싼 순으로 10곳만 먼저 보여드려요.' : '최신순으로 10곳만 먼저 보여드려요.') : `${all.length}곳을 모두 보여드려요.`));
-    assert.ok(html.includes(kind === 'bap' ? `전체 ${all.length}곳` : `가게는 ${all.length}곳`));
+    assert.ok(html.includes(kind === 'bap' ? `밥집은 ${all.length}곳` : `가게는 ${all.length}곳`));
     if (kind === 'bap') assert.ok(home.includes(`싼 밥집 ${all.length}곳</a>`));
   }
   const sitemap = await readFile(path.join(temp, 'sitemap.xml'), 'utf8');
   const entries = [...sitemap.matchAll(/<url><loc>(.*?)<\/loc><lastmod>(.*?)<\/lastmod><\/url>/g)];
-  assert.equal(entries.length, 43);
+  assert.equal(entries.length, 70);
   for (const file of htmlFiles) assert.ok(entries.some(([, url]) => url === new URL(file.split(path.sep).join('/'), 'https://town.example/').href));
   for (const [, url, date] of entries) assert.equal(date, (url.endsWith('/joy.html') || url.endsWith('/frame.html')) ? '2026-12-23' : url.includes('/bap/') ? data.bapDate : data.newDate);
   assert.ok(!/filters|filter-status|data-filter|button|\[hidden\]/.test(STYLE));
@@ -241,7 +241,7 @@ test('고정 원본에서 bap.json 재생성 및 로컬 새 가게 읽기', asyn
   const temp = await mkdtemp(path.join(os.tmpdir(), 'town-refresh-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const bapFile = path.join(temp, 'bap.json');
-  const index = { date: '2026-09-30', areas: REGIONS.map(r => ({ ...r, file: `${r.slug}.json` })) };
+  const index = { date: '2026-09-30', areas: [...REGIONS, ...BAP_REGIONS.flatMap(r => (r.districts ?? ['전체']).map(district => ({ ...r, district })))].map(r => ({ ...r, file: `${r.slug}.json` })) };
   const source = [
     { category: 'food', name: '식당', dong: '동', address: '주소', menus: [{ name: '국밥', price: 6000, unused: '제외' }], unused: '제외' },
     { category: 'cafe', name: '카페', menus: [{ name: '커피', price: 1000 }] },
@@ -250,8 +250,8 @@ test('고정 원본에서 bap.json 재생성 및 로컬 새 가게 읽기', asyn
   await refreshBap({ bapDir: temp, bapFile, readJson: async file => file.endsWith('index.json') ? index : source });
   const saved = JSON.parse(await readFile(bapFile, 'utf8'));
   assert.equal(saved.date, index.date);
-  assert.equal(saved.regions.length, 20);
-  assert.ok(saved.regions.every(r => r.shops.length === 1 && r.shops[0].category === 'food'));
+  assert.equal(saved.regions.length, 47);
+  assert.ok(saved.regions.every(r => r.shops.length >= 1 && r.shops.every(s => s.category === 'food')));
   assert.ok(!JSON.stringify(saved).includes('unused'));
   assert.deepEqual(source, before);
   const f = fixture();
@@ -360,7 +360,7 @@ test('메뉴 필터 결과로 대표·다른 메뉴·가게 수·싼 가게 수 
   assert.deepEqual(shops, before);
   const region = { ...REGIONS[0], food, recent: [], cheap: 1 };
   const html = renderRegion(region, 'bap', { regions: REGIONS, bapDate: '2026-09-30' }, siteConfig());
-  assert.ok(html.includes('전체 2곳'));
+  assert.ok(html.includes('밥집은 2곳'));
   assert.ok(html.includes('6천 원 이하 1곳'));
   assert.ok(html.includes('다른 메뉴 · 전주비빔밥 8,000원'));
   assert.ok(!/우동세트로 변경|반찬\(1팩\)|아메리카노|한 끼 없음/.test(html));
@@ -439,8 +439,8 @@ async function recount() {
   const bapIndex = await read(path.join(BAP_DIR, 'index.json'));
   const newIndex = await read(path.join(NEW_DIR, 'index.json'));
   const results = [];
-  for (const r of REGIONS) {
-    const bapFiles = new Set(bapIndex.areas.filter(a => a.sido === r.sido && (a.district === r.district || a.district.startsWith(r.district + ' '))).map(a => a.file));
+  for (const r of [...REGIONS, ...BAP_REGIONS]) {
+    const bapFiles = new Set(bapIndex.areas.filter(a => a.sido === r.sido && (r.bapOnly ? !r.districts || r.districts.includes(a.district) : a.district === r.district || a.district.startsWith(r.district + ' '))).map(a => a.file));
     const food = [];
     for (const file of bapFiles) {
       for (const shop of await read(path.join(BAP_DIR, file))) {
@@ -480,8 +480,8 @@ test('PC 원본 대조: HTML·링크·메타·JSON-LD·집계', { skip: !existsS
   const expected = await recount();
   const files = await readdir(temp, { recursive: true });
   const htmlFiles = files.filter(f => f.endsWith('.html'));
-  assert.equal(htmlFiles.length, 43);
-  assert.equal(files.filter(f => !['bap', 'new'].includes(f)).length, 46);
+  assert.equal(htmlFiles.length, 70);
+  assert.equal(files.filter(f => !['bap', 'new'].includes(f)).length, 73);
   const titles = new Set();
   const descriptions = new Set();
   for (const file of htmlFiles) {
@@ -510,20 +510,20 @@ test('PC 원본 대조: HTML·링크·메타·JSON-LD·집계', { skip: !existsS
     }
     const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
     assert.equal(ld['@type'], 'ItemList');
-    if (file === 'index.html') { assert.equal(ld.numberOfItems, 40); continue; }
+    if (file === 'index.html') { assert.equal(ld.numberOfItems, 67); continue; }
     if (file === 'joy.html') { verifyJoy(html); continue; }
     if (file === 'frame.html') { verifyFrame(html); continue; }
     assert.equal((html.match(/class="toss"/g) ?? []).length, 2);
     const slug = path.basename(file, '.html');
     const r = expected.find(r => r.slug === slug);
-    const actual = generated.regions.find(r => r.slug === slug);
+    const actual = [...generated.regions, ...generated.bapRegions].find(r => r.slug === slug);
     const food = relative.startsWith('bap/');
     const total = food ? r.food.length : r.recent.length;
     assert.equal(food ? actual.food.length : actual.recent.length, total);
     assert.equal(actual.cheap, r.cheap);
-    assert.ok(description.includes(food ? `전체 ${total}곳` : `가게는 ${total}곳`));
+    assert.ok(description.includes(food ? `밥집은 ${total}곳` : `가게는 ${total}곳`));
     assert.ok(html.includes(`<h1>${title}</h1>`));
-    if (food && r.cheap) assert.equal(title, `${r.label} 싼 밥집, 6천 원 이하 ${r.cheap}곳`);
+    if (food && r.cheap) assert.equal(title, `${r.label} 착한가격업소 밥집, 6천 원 이하 ${r.cheap}곳`);
     if (!food) assert.equal(title, `${r.label} 새로 생긴 가게, 최근 30일 ${total}곳`);
     if (food && total) assert.ok(description.includes(r.food[0].min.toLocaleString('ko-KR') + '원'));
     assert.equal(ld.numberOfItems, Math.min(10, total));
@@ -536,7 +536,7 @@ test('PC 원본 대조: HTML·링크·메타·JSON-LD·집계', { skip: !existsS
       assert.ok(!('aggregateRating' in entry.item));
     }
     if (food) {
-      assert.ok(html.includes('한 끼로 먹을 수 있는 메뉴만 골라 가장 싼 메뉴를 보여드려요. 고기 100g 값, 음료, 반찬은 뺐어요.'));
+      assert.ok(html.includes('한 끼로 먹을 수 있는 메뉴만 골라 가장 싼 메뉴를 보여드려요. 고기 100g 값, 음료, 반찬은 뺐어요. 행정안전부 공개 자료로 만든 페이지이고 공식 사이트가 아니에요.'));
       for (const shop of actual.food) for (const menu of shop.menus) {
         assert.equal(isMeal(menu.name), true);
         assert.equal(menu.name, menu.name.replace(/\s+/g, ' ').trim());
@@ -550,7 +550,7 @@ test('PC 원본 대조: HTML·링크·메타·JSON-LD·집계', { skip: !existsS
     assert.ok(!/filter-status|data-group|data-filter|<button|<script>/.test(html));
   }
   let sitemap = await readFile(path.join(temp, 'sitemap.xml'), 'utf8');
-  assert.equal((sitemap.match(/<loc>/g) ?? []).length, 43);
+  assert.equal((sitemap.match(/<loc>/g) ?? []).length, 70);
   for (const file of htmlFiles) assert.ok(sitemap.includes(new URL(file.split(path.sep).join('/'), 'https://example.invalid/').href));
   assert.ok((await readFile(path.join(temp, 'robots.txt'), 'utf8')).includes('Sitemap: https://example.invalid/sitemap.xml'));
   await build({ outDir: temp, siteUrl: 'https://town.example/guide/', newDataUrl: '' });
@@ -573,4 +573,14 @@ test('포인트 색과 흰 글자의 명암비 4.5:1 이상', () => {
   assert.ok(/\.joy\{--accent:#[a-f0-9]{6}\}/.test(STYLE));
   assert.equal(new Set([...STYLE.matchAll(/--accent:#([a-f0-9]{6})/g)].map(m => m[1])).size, 4);
   for (const [, color] of STYLE.matchAll(/--accent:#([a-f0-9]{6})/g)) assert.ok(1.05 / (luminance(color) + .05) >= 4.5);
+});
+
+test('착한가격업소 전용 지역: 지역 묶음, 없는 새 가게 링크 금지, 주소 중복 없음', () => {
+  assert.equal(new Set([...REGIONS, ...BAP_REGIONS].map(r => r.slug)).size, 47);
+  assert.equal(new Set([...REGIONS, ...BAP_REGIONS].map(r => r.label)).size, 47);
+  const region = { ...BAP_REGIONS[0], food: [], recent: [], cheap: 0 };
+  const html = renderRegion(region, 'bap', { regions: REGIONS, bapRegions: BAP_REGIONS, bapDate: '2026-09-30' }, siteConfig());
+  assert.ok(html.includes('대전 착한가격업소 밥집'));
+  assert.ok(!html.includes('../new/'));
+  assert.ok(html.includes('공식 사이트가 아니에요'));
 });

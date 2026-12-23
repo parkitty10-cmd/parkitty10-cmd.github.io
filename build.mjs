@@ -19,6 +19,25 @@ export const REGIONS = [
 ].map(([sido, district, slug]) => ({ sido, district, slug,
   label: /특별시|광역시/.test(sido) && district.endsWith('구')
     ? `${sido.replace(/특별시|광역시/g, '')} ${district}` : district }));
+// 착한가격업소 밥집 페이지만 있는 지역. districts가 null이면 시·도 전체, 배열이면 그 구만 묶는다.
+export const BAP_REGIONS = [
+  ['대전', '대전광역시', null, 'daejeon'], ['부산', '부산광역시', null, 'busan'], ['대구', '대구광역시', null, 'daegu'],
+  ['인천', '인천광역시', null, 'incheon'], ['서울', '서울특별시', null, 'seoul'], ['울산', '울산광역시', null, 'ulsan'],
+  ['광주', '전남광주통합특별시', ['광산구', '남구', '동구', '북구', '서구'], 'gwangju'], ['세종시', '세종특별자치시', null, 'sejong'],
+  ['춘천시', '강원특별자치도', ['춘천시'], 'chuncheon'], ['강릉시', '강원특별자치도', ['강릉시'], 'gangneung'],
+  ['속초시', '강원특별자치도', ['속초시'], 'sokcho'], ['안산시', '경기도', ['안산시'], 'ansan'],
+  ['성남시', '경기도', ['성남시'], 'seongnam'], ['의정부시', '경기도', ['의정부시'], 'uijeongbu'],
+  ['파주시', '경기도', ['파주시'], 'paju'], ['김해시', '경상남도', ['김해시'], 'gimhae'],
+  ['진주시', '경상남도', ['진주시'], 'jinju'], ['포항시', '경상북도', ['포항시'], 'pohang'],
+  ['경주시', '경상북도', ['경주시'], 'gyeongju'], ['구미시', '경상북도', ['구미시'], 'gumi'],
+  ['전주시', '전북특별자치도', ['전주시'], 'jeonju'], ['군산시', '전북특별자치도', ['군산시'], 'gunsan'],
+  ['익산시', '전북특별자치도', ['익산시'], 'iksan'], ['여수시', '전남광주통합특별시', ['여수시'], 'yeosu'],
+  ['순천시', '전남광주통합특별시', ['순천시'], 'suncheon'], ['아산시', '충청남도', ['아산시'], 'asan'],
+  ['충주시', '충청북도', ['충주시'], 'chungju'],
+].map(([label, sido, districts, slug]) => ({ label, sido, districts, slug, bapOnly: true }));
+const matchesBap = (area, region) => region.bapOnly
+  ? area.sido === region.sido && (!region.districts || region.districts.includes(area.district))
+  : matchesRegion(area, region, 'district');
 
 export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g,
   c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -122,8 +141,8 @@ export async function mapLimit(values, limit, fn) {
 export async function refreshBap({ bapDir = BAP_DIR, bapFile = path.join(ROOT, 'bap.json'), readJson = cachedJsonReader() } = {}) {
   const index = await readJson(path.join(bapDir, 'index.json'));
   if (!Number.isFinite(dateNumber(index.date))) throw new Error('밥집 기준일 오류');
-  const regions = await Promise.all(REGIONS.map(async region => {
-    const files = [...new Set(index.areas.filter(a => matchesRegion(a, region, 'district')).map(a => a.file))];
+  const regions = await Promise.all([...REGIONS, ...BAP_REGIONS].map(async region => {
+    const files = [...new Set(index.areas.filter(a => matchesBap(a, region)).map(a => a.file))];
     if (!files.length) throw new Error(`밥집 지역 누락: ${region.slug}`);
     const shops = (await Promise.all(files.map(file => readJson(path.join(bapDir, safeFile(file)))))).flat()
       .filter(s => s.category === 'food').map(s => ({ name: s.name, category: s.category, dong: s.dong, address: s.address,
@@ -154,14 +173,18 @@ export async function loadData({ bapFile = path.join(ROOT, 'bap.json'), newDir =
     return value.shops;
   });
   const byFile = new Map(files.map((file, i) => [file, contents[i]]));
-  const regions = REGIONS.map((region, i) => {
+  const readFood = region => {
     const entry = bap.regions.find(r => r.slug === region.slug);
     if (!entry || !Array.isArray(entry.shops)) throw new Error(`밥집 지역 누락: ${region.slug}`);
     const food = selectFood(entry.shops);
+    return { food, cheap: food.filter(s => s.representative.price <= 6000).length };
+  };
+  const regions = REGIONS.map((region, i) => {
     const recent = selectNew(regionFiles[i].flatMap(file => byFile.get(file)), newIndex.updated);
-    return { ...region, food, recent, cheap: food.filter(s => s.representative.price <= 6000).length };
+    return { ...region, ...readFood(region), recent };
   });
-  return { regions, bapDate: bap.date, newDate: newIndex.updated };
+  const bapRegions = BAP_REGIONS.map(region => ({ ...region, ...readFood(region), recent: [] }));
+  return { regions, bapRegions, bapDate: bap.date, newDate: newIndex.updated };
 }
 
 export function siteConfig(siteUrl) {
@@ -199,10 +222,10 @@ export function renderRegion(region, kind, data, config) {
   const isFood = kind === 'bap';
   const all = isFood ? region.food : region.recent;
   const visible = all.slice(0, 10);
-  const title = isFood ? (region.cheap ? `${region.label} 싼 밥집, 6천 원 이하 ${region.cheap}곳`
-    : `${region.label} 싼 밥집${all.length ? `, 가격을 확인할 수 있는 ${all.length}곳` : ', 등록된 정보를 기다려요'}`)
+  const title = isFood ? (region.cheap ? `${region.label} 착한가격업소 밥집, 6천 원 이하 ${region.cheap}곳`
+    : `${region.label} 착한가격업소 밥집${all.length ? `, 가격을 확인할 수 있는 ${all.length}곳` : ', 등록된 정보를 기다려요'}`)
     : `${region.label} 새로 생긴 가게, 최근 30일 ${all.length}곳`;
-  const summary = isFood ? `자료 기준일 ${data.bapDate}, ${region.label} 밥집은 전체 ${all.length}곳이에요. ${all.length
+  const summary = isFood ? `자료 기준일 ${data.bapDate}, ${region.label} 착한가격업소 가운데 한 끼 메뉴가 있는 밥집은 ${all.length}곳이에요. ${all.length
     ? `가장 싼 메뉴는 ${all[0].name}의 ${all[0].representative.name}, ${money(all[0].representative.price)}이에요.`
     : '조건에 맞는 밥집 정보가 아직 없어요.'}`
     : `자료 기준일 ${data.newDate}, ${region.label}에서 최근 30일 동안 허가받고 폐업 기록이 없는 가게는 ${all.length}곳이에요.`;
@@ -210,17 +233,18 @@ export function renderRegion(region, kind, data, config) {
     ? `<li id="shop-${i + 1}"><p class="eyebrow">${e(s.dong || '동 정보 없음')}</p><h2>${e(s.name)}</h2><p class="price">${money(s.representative.price)}</p><p class="primary-menu">${e(s.representative.name)}</p>${s.menus.length > 1 ? `<p class="secondary">다른 메뉴 · ${s.menus.slice(1, 3).map(m => `${e(m.name)} ${money(m.price)}`).join(' · ')}</p>` : ''}<p class="address">${e(s.address)}</p></li>`
     : `<li id="shop-${i + 1}"><p class="eyebrow">${e(s.type)}${s.detail ? ` · ${e(s.detail)}` : ''}</p><h2>${e(s.name)}</h2><p class="licensed">허가일 <time datetime="${e(s.licensed)}">${e(s.licensed)}</time></p><p class="address">${e(s.address)}</p></li>`).join('\n');
   const otherKind = isFood ? 'new' : 'bap';
-  const offset = data.regions.findIndex(r => r.slug === region.slug);
-  const neighbors = Array.from({ length: 5 }, (_, i) => data.regions[(offset + i + 1) % data.regions.length]);
+  const pool = isFood ? [...data.regions, ...(data.bapRegions ?? [])] : data.regions;
+  const offset = pool.findIndex(r => r.slug === region.slug);
+  const neighbors = Array.from({ length: 5 }, (_, i) => pool[(offset + i + 1) % pool.length]);
   const relative = `${kind}/${region.slug}.html`;
   const pageUrl = new URL(relative, config.base).href;
   const body = `<p class="eyebrow">${e(region.label)} · ${isFood ? '메뉴 가격으로 찾아요' : '허가일로 살펴봐요'}</p><h1>${e(title)}</h1><p class="summary">${e(summary)}</p>
 ${toss(kind)}
-${!isFood ? '<p class="notice">영업 허가일 기준이라 아직 문을 열지 않은 가게도 있을 수 있어요.</p>' : '<p class="notice">한 끼로 먹을 수 있는 메뉴만 골라 가장 싼 메뉴를 보여드려요. 고기 100g 값, 음료, 반찬은 뺐어요.</p>'}
+${!isFood ? '<p class="notice">영업 허가일 기준이라 아직 문을 열지 않은 가게도 있을 수 있어요.</p>' : '<p class="notice">한 끼로 먹을 수 있는 메뉴만 골라 가장 싼 메뉴를 보여드려요. 고기 100g 값, 음료, 반찬은 뺐어요. 행정안전부 공개 자료로 만든 페이지이고 공식 사이트가 아니에요.</p>'}
 <section aria-label="가게 목록"><p class="list-note">${all.length > 10 ? (isFood ? '싼 순으로 10곳만 먼저 보여드려요.' : '최신순으로 10곳만 먼저 보여드려요.') : `${all.length}곳을 모두 보여드려요.`}</p>
 <ol class="shops">${list}</ol>${visible.length ? '' : '<p class="empty">조건에 맞는 가게가 없어요. 다른 지역도 살펴보세요.</p>'}</section>
 ${toss(kind, all.length > 10 ? (isFood ? '나머지 밥집은 토스에서 보기' : '우리 동네 새 가게 더 보기') : undefined)}
-<nav class="related" aria-label="다른 동네 정보"><h2>같은 동네 더 보기</h2><a href="../${otherKind}/${region.slug}.html">${e(region.label)} ${isFood ? '새로 생긴 가게' : '싼 밥집'}</a><h2>다른 지역도 살펴봐요</h2><ul>${neighbors.map(r => `<li><a href="${r.slug}.html">${e(r.label)} ${isFood ? '싼 밥집' : '새로 생긴 가게'}</a></li>`).join('')}</ul><a href="../index.html">지역 전체 보기</a></nav>
+<nav class="related" aria-label="다른 동네 정보">${region.bapOnly ? '' : `<h2>같은 동네 더 보기</h2><a href="../${otherKind}/${region.slug}.html">${e(region.label)} ${isFood ? '새로 생긴 가게' : '착한가격업소 밥집'}</a>`}<h2>다른 지역도 살펴봐요</h2><ul>${neighbors.map(r => `<li><a href="${r.slug}.html">${e(r.label)} ${isFood ? '착한가격업소 밥집' : '새로 생긴 가게'}</a></li>`).join('')}</ul><a href="../index.html">지역 전체 보기</a></nav>
 ${footer(isFood ? '행정안전부 착한가격업소' : '지방행정 인허가 자료', isFood ? data.bapDate : data.newDate)}`;
   return shell({ title, description: summary, relative, config, body, kind,
     items: visible.map((s, i) => ({ '@type': 'LocalBusiness', name: s.name, address: s.address, url: `${pageUrl}#shop-${i + 1}` })) });
@@ -292,15 +316,18 @@ export async function build({ outDir = path.join(ROOT, 'site'), siteUrl = proces
   const config = { ...siteConfig(siteUrl), naverVerify, googleVerify };
   const data = await loadData(dataOptions);
   await Promise.all(['bap', 'new'].map(dir => mkdir(path.join(outDir, dir), { recursive: true })));
-  const title = '우리 동네 싼 밥집과 새로 생긴 가게, 20개 지역 안내';
-  const description = '20개 지역의 밥집 메뉴 가격과 최근 허가받은 새 가게를 살펴봐요. 지역을 고르면 주소와 자료 기준일도 확인할 수 있어요.';
-  const links = data.regions.flatMap(r => ['bap', 'new'].map(kind => `${kind}/${r.slug}.html`));
-  const body = `<p class="eyebrow">동네에서 쓸모 있는 정보</p><h1>우리 동네 밥집과<br>새 가게를 찾아봐요</h1><p class="summary">밥집 메뉴 가격과 최근 30일 동안 허가받은 가게를 모았어요. 지역을 고르면 주소까지 바로 볼 수 있어요.</p><p>더 많은 정보는 각 페이지의 토스 링크에서 볼 수 있어요.</p><ul class="regions">${data.regions.map(r => `<li><h2>${escapeHtml(r.label)}</h2><div class="region-links"><a href="bap/${r.slug}.html">싼 밥집 ${r.food.length}곳</a><a href="new/${r.slug}.html">새 가게 ${r.recent.length}곳</a></div></li>`).join('')}</ul><section class="related" aria-labelledby="joy-heading"><h2 id="joy-heading">집에서 할 일이 필요할 때</h2><a href="joy.html">오늘 뭐 하지? 집에서 바로 할 수 있는 작은 일 10가지</a></section><section class="related" aria-labelledby="frame-heading"><h2 id="frame-heading">우리 집 벽에 맞는 액자 크기를 고를 때</h2><a href="frame.html">${escapeHtml(FRAME_TITLE)}</a></section><footer><p>밥집: 행정안전부 착한가격업소 · 자료 기준일 ${escapeHtml(data.bapDate)}</p><p>새 가게: 지방행정 인허가 자료 · 자료 기준일 ${escapeHtml(data.newDate)}</p><p>실제 가격·영업 여부는 다를 수 있어요.</p><p>토스가 아니라 개인이 만든 서비스예요.</p></footer>`;
+  const total = data.regions.length + data.bapRegions.length;
+  const title = `우리 동네 착한가격업소 밥집과 새로 생긴 가게, ${total}개 지역 안내`;
+  const description = '전국 여러 지역의 착한가격업소 밥집 메뉴 가격과 최근 허가받은 새 가게를 살펴봐요. 지역을 고르면 주소와 자료 기준일도 확인할 수 있어요.';
+  const links = [...data.regions.flatMap(r => ['bap', 'new'].map(kind => `${kind}/${r.slug}.html`)), ...data.bapRegions.map(r => `bap/${r.slug}.html`)];
+  const allRegions = [...data.regions, ...data.bapRegions];
+  const body = `<p class="eyebrow">동네에서 쓸모 있는 정보</p><h1>우리 동네 밥집과<br>새 가게를 찾아봐요</h1><p class="summary">밥집 메뉴 가격과 최근 30일 동안 허가받은 가게를 모았어요. 지역을 고르면 주소까지 바로 볼 수 있어요.</p><p>더 많은 정보는 각 페이지의 토스 링크에서 볼 수 있어요.</p><ul class="regions">${data.regions.map(r => `<li><h2>${escapeHtml(r.label)}</h2><div class="region-links"><a href="bap/${r.slug}.html">싼 밥집 ${r.food.length}곳</a><a href="new/${r.slug}.html">새 가게 ${r.recent.length}곳</a></div></li>`).join('')}</ul><section class="related" aria-labelledby="bap-heading"><h2 id="bap-heading">착한가격업소 밥집, 다른 지역도 있어요</h2><ul>${data.bapRegions.map(r => `<li><a href="bap/${r.slug}.html">${escapeHtml(r.label)} 착한가격업소 밥집 ${r.food.length}곳</a></li>`).join('')}</ul></section><section class="related" aria-labelledby="joy-heading"><h2 id="joy-heading">집에서 할 일이 필요할 때</h2><a href="joy.html">오늘 뭐 하지? 집에서 바로 할 수 있는 작은 일 10가지</a></section><section class="related" aria-labelledby="frame-heading"><h2 id="frame-heading">우리 집 벽에 맞는 액자 크기를 고를 때</h2><a href="frame.html">${escapeHtml(FRAME_TITLE)}</a></section><footer><p>밥집: 행정안전부 착한가격업소 · 자료 기준일 ${escapeHtml(data.bapDate)}</p><p>새 가게: 지방행정 인허가 자료 · 자료 기준일 ${escapeHtml(data.newDate)}</p><p>실제 가격·영업 여부는 다를 수 있어요.</p><p>토스가 아니라 개인이 만든 서비스예요.</p></footer>`;
   const outputs = [['index.html', shell({ title, description, relative: 'index.html', config, body,
     items: links.map(link => ({ '@type': 'WebPage', url: new URL(link, config.base).href,
-      name: `${data.regions.find(r => link.endsWith(`/${r.slug}.html`)).label} ${link.startsWith('bap/') ? '싼 밥집' : '새로 생긴 가게'}` })) })],
+      name: `${allRegions.find(r => link.endsWith(`/${r.slug}.html`)).label} ${link.startsWith('bap/') ? '착한가격업소 밥집' : '새로 생긴 가게'}` })) })],
   ['style.css', STYLE], ['joy.html', renderJoy(config)], ['frame.html', renderFrame(config)],
-  ...data.regions.flatMap(r => ['bap', 'new'].map(kind => [`${kind}/${r.slug}.html`, renderRegion(r, kind, data, config)]))];
+  ...data.regions.flatMap(r => ['bap', 'new'].map(kind => [`${kind}/${r.slug}.html`, renderRegion(r, kind, data, config)])),
+  ...data.bapRegions.map(r => [`bap/${r.slug}.html`, renderRegion(r, 'bap', data, config)])];
   const urls = ['index.html', ...links, 'joy.html', 'frame.html'].map(link => ({ url: new URL(link, config.base).href, date: link === 'frame.html' ? FRAME_LASTMOD : link === 'joy.html' ? JOY_LASTMOD : link.startsWith('bap/') ? data.bapDate : link.startsWith('new/') ? data.newDate : [data.bapDate, data.newDate].sort().at(-1) }));
   outputs.push(['sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(({ url, date }) => `<url><loc>${escapeHtml(url)}</loc><lastmod>${date}</lastmod></url>`).join('')}</urlset>\n`]);
   outputs.push(['robots.txt', `User-agent: *\nAllow: /\nSitemap: ${new URL('sitemap.xml', config.base).href}\n`]);
@@ -315,10 +342,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log('bap.json 갱신 완료');
   } else {
     const data = await build();
-    console.log(`HTML 43개 생성 완료 (${((performance.now() - start) / 1000).toFixed(2)}초)`);
+    console.log(`HTML ${data.regions.length * 2 + data.bapRegions.length + 3}개 생성 완료 (${((performance.now() - start) / 1000).toFixed(2)}초)`);
     console.log(`밥집 기준일 ${data.bapDate} / 새 가게 기준일 ${data.newDate}`);
     console.log('지역 | 밥집 수 | 6천 원 이하 수 | 새 가게 수');
-    for (const r of data.regions) console.log(`${r.label} | ${r.food.length} | ${r.cheap} | ${r.recent.length}`);
+    for (const r of [...data.regions, ...data.bapRegions]) console.log(`${r.label} | ${r.food.length} | ${r.cheap} | ${r.bapOnly ? '-' : r.recent.length}`);
     if (data.config.noindex) console.log('SITE_URL 미설정: 모든 페이지에 noindex를 넣었어요.');
   }
 }
