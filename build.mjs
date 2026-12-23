@@ -226,7 +226,37 @@ ${footer(isFood ? '행정안전부 착한가격업소' : '지방행정 인허가
     items: visible.map((s, i) => ({ '@type': 'LocalBusiness', name: s.name, address: s.address, url: `${pageUrl}#shop-${i + 1}` })) });
 }
 
-export const STYLE = `:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#252522;background:#fff;font-size:18px;line-height:1.65;--accent:#843b12}*{box-sizing:border-box}body{margin:0}.new{--accent:#185c38}header,main{max-width:680px;margin:auto;padding:24px}header{border-bottom:1px solid #d8d8d2;display:flex;flex-wrap:wrap;gap:6px 20px;justify-content:space-between}header span{font-size:17px;color:#55554e}a{color:var(--accent);text-underline-offset:4px;overflow-wrap:anywhere}a:hover{text-decoration-thickness:2px}h1{font-size:clamp(29px,7vw,40px);line-height:1.35;letter-spacing:-.04em;margin:16px 0 22px;word-break:keep-all}h2{font-size:23px;line-height:1.4;margin:6px 0 12px;word-break:keep-all}p{margin:10px 0}.summary{font-size:19px}.eyebrow{font-size:17px;color:#59594f;margin-bottom:4px}.toss{display:flex;min-height:56px;padding:12px 16px;align-items:center;justify-content:center;background:var(--accent);color:white;font-weight:700;text-decoration:none;margin:26px 0}.notice,.list-note,.secondary,.address{color:#55554e;font-size:17px}.notice{border-left:3px solid var(--accent);padding-left:14px;margin:24px 0}a:focus-visible{outline:3px solid #252522;outline-offset:4px}.shops,.regions,.related ul{list-style:none;padding:0;margin:0}.shops>li{border-top:1px solid #d8d8d2;padding:24px 0}.shops>li:last-child{border-bottom:1px solid #d8d8d2}.price{font-size:40px;line-height:1.3;letter-spacing:-.04em;font-weight:800;color:var(--accent);margin:12px 0 2px}.primary-menu{font-size:19px;margin-top:4px}.licensed{color:var(--accent);font-size:22px;font-weight:700}.licensed time{white-space:nowrap}.address{overflow-wrap:anywhere}.related{margin-top:36px;border-top:1px solid #d8d8d2;padding-top:24px}.related h2{margin-top:24px}.related a,.regions a{display:inline-flex;align-items:center;min-height:48px;padding:8px 0}.related li{border-bottom:1px solid #eee}.regions>li{padding:20px 0;border-top:1px solid #d8d8d2}.regions h2{margin:0}.region-links{display:flex;flex-wrap:wrap;gap:4px 24px}footer{border-top:1px solid #d8d8d2;margin-top:40px;padding-top:20px;color:#55554e;font-size:17px}.skip{position:absolute;left:16px;top:-100px;background:white;padding:12px;z-index:2}.skip:focus{top:12px}.empty{padding:24px 0}@media(max-width:360px){header,main{padding:20px 16px}.licensed{font-size:20px}}\n`;
+const JOY_LASTMOD = '2026-12-23';
+const JOY_TITLE = '오늘 뭐 하지? 집에서 바로 할 수 있는 작은 일 10가지';
+const JOY_SUMMARY = '집에 있는 것만으로 할 수 있는 일을 골랐어요. 마음에 드는 것 하나만 해 보세요.';
+const JOY_CARDS = [
+  ['아침', '제일 좋아하는 컵 꺼내기', '아껴 둔 컵에 물이든 커피든 담아 마셔요.'],
+  ['아침', '창밖에서 움직이는 것 세 개 찾기', '새, 버스, 구름. 무엇이든 좋아요.'],
+  ['아침', '오늘 하루에 제목 붙이기', '"조용한 역습" 같은 영화 제목이면 더 좋아요.'],
+  ['낮', '처음 듣는 나라의 노래 한 곡 듣기', '가 보지 않은 나라 이름으로 검색해요.'],
+  ['낮', '영수증 뒷면에 낙서하기', '앞에 있는 물건을 선 하나로 그려 봐요.'],
+  ['낮', '구름에서 동물 하나 찾기', '우기면 다 동물이에요.'],
+  ['저녁', '저녁 한 그릇을 예쁘게 담아 보기', '라면도 좋은 그릇에 담으면 달라져요.'],
+  ['저녁', '집 안 물건 하나에 이름 지어 주기', '내일부터 그 이름으로 불러요.'],
+  ['밤', '불 끄고 노래 한 곡만 듣기', '다른 것은 하지 않고 끝까지 들어요.'],
+  ['밤', '오늘을 세 낱말로 적기', '설명 없이 낱말만 남겨요.'],
+];
+export function renderJoy(config) {
+  const e = escapeHtml;
+  const button = label => `<a class="toss" href="https://minion.toss.im/XOGzYDbm">${e(label)}</a>`;
+  const body = `<h1>${e(JOY_TITLE)}</h1><p class="summary">${e(JOY_SUMMARY)}</p>
+${button('토스에서 오늘의 카드 뽑기')}
+<section aria-label="작은 일 목록"><p class="list-note">앱에 있는 카드 80장 중 10장만 먼저 보여드려요.</p>
+<ol class="shops">${JOY_CARDS.map(([time, name, description]) => `<li><p class="eyebrow">${e(time)}</p><h2>${e(name)}</h2><p>${e(description)}</p></li>`).join('')}</ol></section>
+${button('나머지 카드는 토스에서 뽑아 보기')}
+<p>토스 미니앱 ‘즐거운 하루 일과’에서는 아침, 낮, 저녁, 밤에 카드를 한 장씩 뽑을 수 있어요.</p>
+<nav class="related" aria-label="관련 링크"><a href="index.html">첫 페이지</a></nav>
+<footer><p>토스가 아니라 개인이 만든 서비스예요.</p></footer>`;
+  return shell({ title: JOY_TITLE, description: JOY_SUMMARY, relative: 'joy.html', config, body, kind: 'joy',
+    items: JOY_CARDS.map(([, name, description]) => ({ '@type': 'Thing', name, description })) });
+}
+
+export const STYLE = `:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#252522;background:#fff;font-size:18px;line-height:1.65;--accent:#843b12}*{box-sizing:border-box}body{margin:0}.new{--accent:#185c38}.joy{--accent:#403078}header,main{max-width:680px;margin:auto;padding:24px}header{border-bottom:1px solid #d8d8d2;display:flex;flex-wrap:wrap;gap:6px 20px;justify-content:space-between}header span{font-size:17px;color:#55554e}a{color:var(--accent);text-underline-offset:4px;overflow-wrap:anywhere}a:hover{text-decoration-thickness:2px}h1{font-size:clamp(29px,7vw,40px);line-height:1.35;letter-spacing:-.04em;margin:16px 0 22px;word-break:keep-all}h2{font-size:23px;line-height:1.4;margin:6px 0 12px;word-break:keep-all}p{margin:10px 0}.summary{font-size:19px}.eyebrow{font-size:17px;color:#59594f;margin-bottom:4px}.toss{display:flex;min-height:56px;padding:12px 16px;align-items:center;justify-content:center;background:var(--accent);color:white;font-weight:700;text-decoration:none;margin:26px 0}.notice,.list-note,.secondary,.address{color:#55554e;font-size:17px}.notice{border-left:3px solid var(--accent);padding-left:14px;margin:24px 0}a:focus-visible{outline:3px solid #252522;outline-offset:4px}.shops,.regions,.related ul{list-style:none;padding:0;margin:0}.shops>li{border-top:1px solid #d8d8d2;padding:24px 0}.shops>li:last-child{border-bottom:1px solid #d8d8d2}.price{font-size:40px;line-height:1.3;letter-spacing:-.04em;font-weight:800;color:var(--accent);margin:12px 0 2px}.primary-menu{font-size:19px;margin-top:4px}.licensed{color:var(--accent);font-size:22px;font-weight:700}.licensed time{white-space:nowrap}.address{overflow-wrap:anywhere}.related{margin-top:36px;border-top:1px solid #d8d8d2;padding-top:24px}.related h2{margin-top:24px}.related a,.regions a{display:inline-flex;align-items:center;min-height:48px;padding:8px 0}.related li{border-bottom:1px solid #eee}.regions>li{padding:20px 0;border-top:1px solid #d8d8d2}.regions h2{margin:0}.region-links{display:flex;flex-wrap:wrap;gap:4px 24px}footer{border-top:1px solid #d8d8d2;margin-top:40px;padding-top:20px;color:#55554e;font-size:17px}.skip{position:absolute;left:16px;top:-100px;background:white;padding:12px;z-index:2}.skip:focus{top:12px}.empty{padding:24px 0}@media(max-width:360px){header,main{padding:20px 16px}.licensed{font-size:20px}}\n`;
 
 export async function build({ outDir = path.join(ROOT, 'site'), siteUrl = process.env.SITE_URL, naverVerify = process.env.NAVER_VERIFY, googleVerify = process.env.GOOGLE_VERIFY, ...dataOptions } = {}) {
   const config = { ...siteConfig(siteUrl), naverVerify, googleVerify };
@@ -235,13 +265,13 @@ export async function build({ outDir = path.join(ROOT, 'site'), siteUrl = proces
   const title = '우리 동네 싼 밥집과 새로 생긴 가게, 20개 지역 안내';
   const description = '20개 지역의 밥집 메뉴 가격과 최근 허가받은 새 가게를 살펴봐요. 지역을 고르면 주소와 자료 기준일도 확인할 수 있어요.';
   const links = data.regions.flatMap(r => ['bap', 'new'].map(kind => `${kind}/${r.slug}.html`));
-  const body = `<p class="eyebrow">동네에서 쓸모 있는 정보</p><h1>우리 동네 밥집과<br>새 가게를 찾아봐요</h1><p class="summary">밥집 메뉴 가격과 최근 30일 동안 허가받은 가게를 모았어요. 지역을 고르면 주소까지 바로 볼 수 있어요.</p><p>더 많은 정보는 각 페이지의 토스 링크에서 볼 수 있어요.</p><ul class="regions">${data.regions.map(r => `<li><h2>${escapeHtml(r.label)}</h2><div class="region-links"><a href="bap/${r.slug}.html">싼 밥집 ${r.food.length}곳</a><a href="new/${r.slug}.html">새 가게 ${r.recent.length}곳</a></div></li>`).join('')}</ul><footer><p>밥집: 행정안전부 착한가격업소 · 자료 기준일 ${escapeHtml(data.bapDate)}</p><p>새 가게: 지방행정 인허가 자료 · 자료 기준일 ${escapeHtml(data.newDate)}</p><p>실제 가격·영업 여부는 다를 수 있어요.</p><p>토스가 아니라 개인이 만든 서비스예요.</p></footer>`;
+  const body = `<p class="eyebrow">동네에서 쓸모 있는 정보</p><h1>우리 동네 밥집과<br>새 가게를 찾아봐요</h1><p class="summary">밥집 메뉴 가격과 최근 30일 동안 허가받은 가게를 모았어요. 지역을 고르면 주소까지 바로 볼 수 있어요.</p><p>더 많은 정보는 각 페이지의 토스 링크에서 볼 수 있어요.</p><ul class="regions">${data.regions.map(r => `<li><h2>${escapeHtml(r.label)}</h2><div class="region-links"><a href="bap/${r.slug}.html">싼 밥집 ${r.food.length}곳</a><a href="new/${r.slug}.html">새 가게 ${r.recent.length}곳</a></div></li>`).join('')}</ul><section class="related" aria-labelledby="joy-heading"><h2 id="joy-heading">집에서 할 일이 필요할 때</h2><a href="joy.html">오늘 뭐 하지? 집에서 바로 할 수 있는 작은 일 10가지</a></section><footer><p>밥집: 행정안전부 착한가격업소 · 자료 기준일 ${escapeHtml(data.bapDate)}</p><p>새 가게: 지방행정 인허가 자료 · 자료 기준일 ${escapeHtml(data.newDate)}</p><p>실제 가격·영업 여부는 다를 수 있어요.</p><p>토스가 아니라 개인이 만든 서비스예요.</p></footer>`;
   const outputs = [['index.html', shell({ title, description, relative: 'index.html', config, body,
     items: links.map(link => ({ '@type': 'WebPage', url: new URL(link, config.base).href,
       name: `${data.regions.find(r => link.endsWith(`/${r.slug}.html`)).label} ${link.startsWith('bap/') ? '싼 밥집' : '새로 생긴 가게'}` })) })],
-  ['style.css', STYLE],
+  ['style.css', STYLE], ['joy.html', renderJoy(config)],
   ...data.regions.flatMap(r => ['bap', 'new'].map(kind => [`${kind}/${r.slug}.html`, renderRegion(r, kind, data, config)]))];
-  const urls = ['index.html', ...links].map(link => ({ url: new URL(link, config.base).href, date: link.startsWith('bap/') ? data.bapDate : link.startsWith('new/') ? data.newDate : [data.bapDate, data.newDate].sort().at(-1) }));
+  const urls = ['index.html', ...links, 'joy.html'].map(link => ({ url: new URL(link, config.base).href, date: link === 'joy.html' ? JOY_LASTMOD : link.startsWith('bap/') ? data.bapDate : link.startsWith('new/') ? data.newDate : [data.bapDate, data.newDate].sort().at(-1) }));
   outputs.push(['sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(({ url, date }) => `<url><loc>${escapeHtml(url)}</loc><lastmod>${date}</lastmod></url>`).join('')}</urlset>\n`]);
   outputs.push(['robots.txt', `User-agent: *\nAllow: /\nSitemap: ${new URL('sitemap.xml', config.base).href}\n`]);
   await Promise.all(outputs.map(([file, contents]) => writeFile(path.join(outDir, file), contents, 'utf8')));
@@ -255,7 +285,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log('bap.json 갱신 완료');
   } else {
     const data = await build();
-    console.log(`HTML 41개 생성 완료 (${((performance.now() - start) / 1000).toFixed(2)}초)`);
+    console.log(`HTML 42개 생성 완료 (${((performance.now() - start) / 1000).toFixed(2)}초)`);
     console.log(`밥집 기준일 ${data.bapDate} / 새 가게 기준일 ${data.newDate}`);
     console.log('지역 | 밥집 수 | 6천 원 이하 수 | 새 가게 수');
     for (const r of data.regions) console.log(`${r.label} | ${r.food.length} | ${r.cheap} | ${r.recent.length}`);

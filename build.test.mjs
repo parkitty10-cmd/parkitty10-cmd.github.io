@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { build, isMeal, selectFood, selectNew, matchesRegion, cachedJsonReader, escapeHtml, jsonLd,
-  renderRegion, siteConfig, STYLE, REGIONS, BAP_DIR, NEW_DIR, loadData, refreshBap, checkNewDate, koreaToday, remoteJson, mapLimit } from './build.mjs';
+  renderRegion, renderJoy, siteConfig, STYLE, REGIONS, BAP_DIR, NEW_DIR, loadData, refreshBap, checkNewDate, koreaToday, remoteJson, mapLimit } from './build.mjs';
 
 function fixture() {
   const date = '2026-12-23';
@@ -34,6 +34,52 @@ function fixture() {
   return { bap, index, files, calls, options };
 }
 
+const joyCards = [
+  ['아침', '제일 좋아하는 컵 꺼내기', '아껴 둔 컵에 물이든 커피든 담아 마셔요.'],
+  ['아침', '창밖에서 움직이는 것 세 개 찾기', '새, 버스, 구름. 무엇이든 좋아요.'],
+  ['아침', '오늘 하루에 제목 붙이기', '"조용한 역습" 같은 영화 제목이면 더 좋아요.'],
+  ['낮', '처음 듣는 나라의 노래 한 곡 듣기', '가 보지 않은 나라 이름으로 검색해요.'],
+  ['낮', '영수증 뒷면에 낙서하기', '앞에 있는 물건을 선 하나로 그려 봐요.'],
+  ['낮', '구름에서 동물 하나 찾기', '우기면 다 동물이에요.'],
+  ['저녁', '저녁 한 그릇을 예쁘게 담아 보기', '라면도 좋은 그릇에 담으면 달라져요.'],
+  ['저녁', '집 안 물건 하나에 이름 지어 주기', '내일부터 그 이름으로 불러요.'],
+  ['밤', '불 끄고 노래 한 곡만 듣기', '다른 것은 하지 않고 끝까지 들어요.'],
+  ['밤', '오늘을 세 낱말로 적기', '설명 없이 낱말만 남겨요.'],
+];
+
+function verifyJoy(html) {
+  const title = '오늘 뭐 하지? 집에서 바로 할 수 있는 작은 일 10가지';
+  const summary = '집에 있는 것만으로 할 수 있는 일을 골랐어요. 마음에 드는 것 하나만 해 보세요.';
+  assert.ok(html.includes(`<title>${title}</title>`));
+  assert.ok(html.includes(`<h1>${title}</h1>`));
+  assert.ok(html.includes(`<p class="summary">${summary}</p>`));
+  assert.ok(html.includes(`name="description" content="${summary}"`));
+  assert.ok(html.includes('<body class="joy">'));
+  const list = html.match(/<ol class="shops">([\s\S]*?)<\/ol>/)[1];
+  const cards = [...list.matchAll(/<li><p class="eyebrow">([^<]*)<\/p><h2>([^<]*)<\/h2><p>([^<]*)<\/p><\/li>/g)];
+  assert.equal((list.match(/<li>/g) ?? []).length, 10);
+  assert.deepEqual(cards.map(m => m.slice(1)), joyCards.map(card => card.map(escapeHtml)));
+  const buttons = [...html.matchAll(/<a class="toss" href="([^"]*)">([^<]*)<\/a>/g)];
+  assert.deepEqual(buttons.map(m => m.slice(1)), [
+    ['https://minion.toss.im/XOGzYDbm', '토스에서 오늘의 카드 뽑기'],
+    ['https://minion.toss.im/XOGzYDbm', '나머지 카드는 토스에서 뽑아 보기'],
+  ]);
+  assert.ok(html.indexOf(buttons[0][0]) < html.indexOf('<ol'));
+  assert.ok(html.indexOf(buttons[1][0]) > html.indexOf('</ol>'));
+  assert.ok(html.includes('<p class="list-note">앱에 있는 카드 80장 중 10장만 먼저 보여드려요.</p>\n<ol'));
+  const explanation = '토스 미니앱 ‘즐거운 하루 일과’에서는 아침, 낮, 저녁, 밤에 카드를 한 장씩 뽑을 수 있어요.';
+  assert.ok(html.indexOf(explanation) > html.indexOf('</ol>'));
+  assert.ok(html.includes('<a href="index.html">첫 페이지</a>'));
+  assert.equal(html.match(/<footer>[\s\S]*?<\/footer>/)[0], '<footer><p>토스가 아니라 개인이 만든 서비스예요.</p></footer>');
+  assert.ok(!/자료 기준일|가격|공식|제휴|파트너|운영하는|제공하는/.test(html));
+  const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(ld['@type'], 'ItemList');
+  assert.equal(ld.numberOfItems, 10);
+  assert.deepEqual(ld.itemListElement, joyCards.map(([, name, description], i) => ({
+    '@type': 'ListItem', position: i + 1, item: { '@type': 'Thing', name, description },
+  })));
+}
+
 test('고정 자료 전체 제작: 0·1·10·12곳, 맛보기·총수·버튼·확인 태그·lastmod', async t => {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'town-fixture-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
@@ -44,8 +90,35 @@ test('고정 자료 전체 제작: 0·1·10·12곳, 맛보기·총수·버튼·�
   assert.equal(f.calls.length, 21);
   assert.ok(!f.calls.includes('unused.json'));
   const htmlFiles = (await readdir(temp, { recursive: true })).filter(file => file.endsWith('.html'));
-  assert.equal(htmlFiles.length, 41);
+  assert.equal(htmlFiles.length, 42);
+
+  const titles = new Set(), descriptions = new Set();
+  for (const file of htmlFiles) {
+    const html = await readFile(path.join(temp, file), 'utf8');
+    const title = html.match(/<title>(.*?)<\/title>/)[1];
+    const description = html.match(/name="description" content="([^"]*)"/)[1];
+    assert.ok(!titles.has(title), `중복 title: ${file}`);
+    assert.ok(!descriptions.has(description), `중복 description: ${file}`);
+    titles.add(title); descriptions.add(description);
+    const canonical = new URL(file.split(path.sep).join('/'), 'https://town.example/').href;
+    assert.ok(html.includes(`<link rel="canonical" href="${canonical}">`));
+    assert.ok(html.includes(`property="og:url" content="${canonical}"`));
+    assert.ok(html.includes(`property="og:title" content="${title}"`));
+    assert.ok(html.includes(`property="og:description" content="${description}"`));
+    assert.ok(!html.includes('noindex'));
+    for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      if (/^https?:/.test(link)) continue;
+      const [target, hash] = link.split('#');
+      const targetFile = target ? path.resolve(temp, path.dirname(file), target) : path.join(temp, file);
+      const contents = await readFile(targetFile, 'utf8');
+      if (hash) assert.ok(contents.includes(`id="${hash}"`), `${file} -> ${link}`);
+    }
+  }
+  verifyJoy(await readFile(path.join(temp, 'joy.html'), 'utf8'));
   const home = await readFile(path.join(temp, 'index.html'), 'utf8');
+  assert.ok(home.includes('<h2 id="joy-heading">집에서 할 일이 필요할 때</h2><a href="joy.html">오늘 뭐 하지? 집에서 바로 할 수 있는 작은 일 10가지</a>'));
+  assert.ok(home.indexOf('id="joy-heading"') > home.indexOf('</ul>'));
+  assert.ok(home.indexOf('id="joy-heading"') < home.indexOf('<footer>'));
   for (const name of ['naver-site-verification', 'google-site-verification']) {
     assert.ok(home.includes(`<meta name="${name}" content="${escapeHtml(verification)}">`));
   }
@@ -70,13 +143,18 @@ test('고정 자료 전체 제작: 0·1·10·12곳, 맛보기·총수·버튼·�
   }
   const sitemap = await readFile(path.join(temp, 'sitemap.xml'), 'utf8');
   const entries = [...sitemap.matchAll(/<url><loc>(.*?)<\/loc><lastmod>(.*?)<\/lastmod><\/url>/g)];
-  assert.equal(entries.length, 41);
-  for (const [, url, date] of entries) assert.equal(date, url.includes('/bap/') ? data.bapDate : data.newDate);
+  assert.equal(entries.length, 42);
+  for (const file of htmlFiles) assert.ok(entries.some(([, url]) => url === new URL(file.split(path.sep).join('/'), 'https://town.example/').href));
+  for (const [, url, date] of entries) assert.equal(date, url.endsWith('/joy.html') ? '2026-12-23' : url.includes('/bap/') ? data.bapDate : data.newDate);
   assert.ok(!/filters|filter-status|data-filter|button|\[hidden\]/.test(STYLE));
   await build({ ...f.options, outDir: temp, siteUrl: '', naverVerify: '', googleVerify: '' });
   const unconfigured = await readFile(path.join(temp, 'index.html'), 'utf8');
   assert.ok(unconfigured.includes('noindex'));
   assert.ok(!unconfigured.includes('site-verification'));
+  for (const file of htmlFiles) assert.ok((await readFile(path.join(temp, file), 'utf8')).includes('name="robots" content="noindex, follow"'));
+  const preview = renderJoy(siteConfig('https://town.example/guide/'));
+  verifyJoy(preview);
+  assert.ok(preview.includes('href="https://town.example/guide/joy.html"'));
 });
 
 test('원격 실패·지역 누락·오래된 기준일이면 기존 결과 보존', async t => {
@@ -350,8 +428,8 @@ test('PC 원본 대조: HTML·링크·메타·JSON-LD·집계', { skip: !existsS
   const expected = await recount();
   const files = await readdir(temp, { recursive: true });
   const htmlFiles = files.filter(f => f.endsWith('.html'));
-  assert.equal(htmlFiles.length, 41);
-  assert.equal(files.filter(f => !['bap', 'new'].includes(f)).length, 44);
+  assert.equal(htmlFiles.length, 42);
+  assert.equal(files.filter(f => !['bap', 'new'].includes(f)).length, 45);
   const titles = new Set();
   const descriptions = new Set();
   for (const file of htmlFiles) {
@@ -381,6 +459,7 @@ test('PC 원본 대조: HTML·링크·메타·JSON-LD·집계', { skip: !existsS
     const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
     assert.equal(ld['@type'], 'ItemList');
     if (file === 'index.html') { assert.equal(ld.numberOfItems, 40); continue; }
+    if (file === 'joy.html') { verifyJoy(html); continue; }
     assert.equal((html.match(/class="toss"/g) ?? []).length, 2);
     const slug = path.basename(file, '.html');
     const r = expected.find(r => r.slug === slug);
@@ -418,7 +497,7 @@ test('PC 원본 대조: HTML·링크·메타·JSON-LD·집계', { skip: !existsS
     assert.ok(!/filter-status|data-group|data-filter|<button|<script>/.test(html));
   }
   let sitemap = await readFile(path.join(temp, 'sitemap.xml'), 'utf8');
-  assert.equal((sitemap.match(/<loc>/g) ?? []).length, 41);
+  assert.equal((sitemap.match(/<loc>/g) ?? []).length, 42);
   for (const file of htmlFiles) assert.ok(sitemap.includes(new URL(file.split(path.sep).join('/'), 'https://example.invalid/').href));
   assert.ok((await readFile(path.join(temp, 'robots.txt'), 'utf8')).includes('Sitemap: https://example.invalid/sitemap.xml'));
   await build({ outDir: temp, siteUrl: 'https://town.example/guide/', newDataUrl: '' });
@@ -438,5 +517,7 @@ test('포인트 색과 흰 글자의 명암비 4.5:1 이상', () => {
     const rgb = hex.match(/../g).map(v => parseInt(v, 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
     return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
   }
+  assert.ok(/\.joy\{--accent:#[a-f0-9]{6}\}/.test(STYLE));
+  assert.equal(new Set([...STYLE.matchAll(/--accent:#([a-f0-9]{6})/g)].map(m => m[1])).size, 3);
   for (const [, color] of STYLE.matchAll(/--accent:#([a-f0-9]{6})/g)) assert.ok(1.05 / (luminance(color) + .05) >= 4.5);
 });
